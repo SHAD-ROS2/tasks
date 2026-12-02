@@ -13,6 +13,7 @@
 | [`task06/`](task06/README.md) | Observability, rosbag2 and regression testing · [Практика: воспроизводимый дефект оси](task06/docs/Practice_L06.md) |
 | [`task07/`](task07/README.md) | Динамика, контакты и управление G1 · [Таблица диагностики с измерениями](task07/DIAGNOSTICS.md) · практика без сдачи |
 | [`task08/`](task08/README.md) | Production architecture and contribution · [Практика Nav2: исправление и draft PR](task08/README.md) |
+| [`task09/`](task09/README.md) | Индивидуальная практика · MuJoCo, записи ROS 2 и освещение камеры · достаточно браузера |
 
 ## Где работать
 

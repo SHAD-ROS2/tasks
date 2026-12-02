@@ -1,0 +1,49 @@
+<?xml version="1.0"?>
+<robot name="bench_elbow" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="backend" default="mujoco"/>
+  <xacro:arg name="share" default="$(find elbow_lab)"/>
+  <xacro:property name="engine" value="$(arg backend)"/>
+
+  <link name="world"/>
+  <link name="base_link">
+    <inertial><mass value="1"/><inertia ixx="0.001" iyy="0.001" izz="0.001" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual><geometry><box size="0.09 0.09 0.12"/></geometry></visual>
+  </link>
+  <joint name="world_anchor" type="fixed"><parent link="world"/><child link="base_link"/></joint>
+  <link name="forearm">
+    <inertial>
+      <origin xyz="0.15 0 0"/><mass value="0.5"/>
+      <inertia ixx="0.00015625" iyy="0.003828125" izz="0.003828125" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual><origin xyz="0.15 0 0" rpy="0 1.57079633 0"/><geometry><cylinder radius="0.025" length="0.30"/></geometry></visual>
+    <collision><origin xyz="0.15 0 0" rpy="0 1.57079633 0"/><geometry><cylinder radius="0.025" length="0.30"/></geometry></collision>
+  </link>
+  <joint name="left_elbow_pitch" type="revolute">
+    <parent link="base_link"/><child link="forearm"/>
+    <origin xyz="0 0 0.15"/><axis xyz="0 0 1"/>
+    <limit lower="-1.5" upper="0.2" effort="4" velocity="5"/><dynamics damping="0.10"/>
+  </joint>
+
+  <ros2_control name="ElbowSystem" type="system">
+    <hardware>
+      <xacro:if value="${engine == 'mujoco'}">
+        <plugin>mujoco_ros2_control/MujocoSystemInterface</plugin>
+        <param name="mujoco_model">$(arg share)/model/elbow.xml</param>
+        <param name="initial_keyframe">start</param>
+        <param name="headless">true</param>
+        <param name="sim_speed_factor">1.0</param>
+      </xacro:if>
+      <xacro:if value="${engine == 'gazebo'}"><plugin>gz_ros2_control/GazeboSimSystem</plugin></xacro:if>
+    </hardware>
+    <joint name="left_elbow_pitch">
+      <command_interface name="position"/>
+      <state_interface name="position"><param name="initial_value">-0.45</param></state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </ros2_control>
+  <xacro:if value="${engine == 'gazebo'}">
+    <gazebo><plugin filename="libgz_ros2_control-system.so" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(arg share)/config/controllers.yaml</parameters>
+    </plugin></gazebo>
+  </xacro:if>
+</robot>

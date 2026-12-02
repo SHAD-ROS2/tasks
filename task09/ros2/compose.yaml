@@ -1,0 +1,23 @@
+name: shad-l09-elbow
+services:
+  bench:
+    build:
+      context: ..
+      dockerfile: ros2/Dockerfile
+    init: true
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    working_dir: /work
+    environment:
+      HOME: /tmp/elbow-home
+      ROS_DOMAIN_ID: "${ROS_DOMAIN_ID:-49}"
+      ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+      GZ_PARTITION: "${COMPOSE_PROJECT_NAME:-shad-l09-elbow}"
+      MPLBACKEND: Agg
+      PYTHONUNBUFFERED: "1"
+    command: ["bash", "-c", "mkdir -p \"$$HOME\" && exec sleep infinity"]
+    volumes:
+      - "${ELBOW_RUNS_DIR:-./runs}:/work/runs"
+    shm_size: 256m
+networks:
+  default:
+    internal: true

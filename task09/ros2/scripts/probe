@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Compare a single absolute command and a closed-loop policy under the same ROS contract."""
+import argparse
+import csv
+import hashlib
+import json
+import math
+import statistics
+import sys
+import time
+from pathlib import Path
+
+import rclpy
+from ament_index_python.packages import get_package_share_directory
+from builtin_interfaces.msg import Duration
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.utilities import remove_ros_args
+from sensor_msgs.msg import JointState
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+
+
+MODEL = Path(get_package_share_directory('elbow_lab')) / 'model'
+sys.path.insert(0, str(MODEL))
+from policy import Policy
+
+
+class Probe(Node):
+    def __init__(self, args):
+        super().__init__('bench_probe', parameter_overrides=[Parameter('use_sim_time', value=True)])
+        self.args = args
+        self.policy = Policy.load(MODEL / 'policy.json')
+        self.period_ms = self.declare_parameter('decision_period_ms', self.policy.period_ms).value
+        if not isinstance(self.period_ms, int) or not 1 <= self.period_ms <= 1000:
+            raise ValueError('decision_period_ms must be an integer in [1, 1000]')
+        self.commands = self.create_publisher(JointTrajectory, '/elbow_controller/joint_trajectory', 10)
+        self.create_subscription(JointState, '/joint_states', self.observe, qos_profile_sensor_data)
+        self.warmup_start = self.stable_since = self.start_stamp = self.prev_stamp = None
+        self.next_command = 0
+        self.rows = []
+        self.done = False
+        self.error = None
+
+    def send(self, value):
+        point = JointTrajectoryPoint(positions=[value], time_from_start=Duration(nanosec=20_000_000))
+        self.commands.publish(JointTrajectory(joint_names=[self.policy.joint_name], points=[point]))
+        return self.get_clock().now().nanoseconds
+
+    def observe(self, msg):
+        if self.done or self.error or self.commands.get_subscription_count() == 0:
+            return
+        if self.policy.joint_name not in msg.name:
+            return
+        index = msg.name.index(self.policy.joint_name)
+        if index >= len(msg.position) or index >= len(msg.velocity):
+            self.error = 'JointState lacks position or velocity for the named joint'
+            return
+        q, dq = msg.position[index], msg.velocity[index]
+        stamp = msg.header.stamp.sec * 1_000_000_000 + msg.header.stamp.nanosec
+        if not math.isfinite(q) or not math.isfinite(dq):
+            self.error = 'non-finite sensor value'
+            return
+        if stamp <= 0 or self.get_clock().now().nanoseconds <= 0 or stamp == self.prev_stamp:
+            return
+        if self.prev_stamp is not None and stamp < self.prev_stamp:
+            self.error = 'model clock moved backwards during episode'
+            return
+        self.prev_stamp = stamp
+
+        if self.warmup_start is None:
+            self.warmup_start = stamp
+            self.send(self.args.start)
+        if self.start_stamp is None:
+            if abs(q - self.args.start) <= 0.003 and abs(dq) <= 0.02:
+                if self.stable_since is None:
+                    self.stable_since = stamp
+                if stamp - self.stable_since >= 100_000_000:
+                    self.start_stamp = stamp
+            else:
+                self.stable_since = None
+            if stamp - self.warmup_start > 8_000_000_000:
+                self.error = 'start pose did not settle in 8 simulated seconds; check active controller'
+            if self.start_stamp is None:
+                return
+
+        elapsed = stamp - self.start_stamp
+        target = issued = None
+        if elapsed < 4_000_000_000 and elapsed >= self.next_command:
+            target = self.args.goal
+            if self.args.mode == 'policy':
+                target = self.policy.target(q, dq, self.args.goal)
+                period_ns = self.period_ms * 1_000_000
+                self.next_command = (elapsed // period_ns + 1) * period_ns
+            else:
+                self.next_command = 4_000_000_000
+            issued = self.send(float(target))
+        self.rows.append(dict(t=elapsed / 1e9, stamp_ns=stamp, q=q, dq=dq, goal=self.args.goal,
+                              target=target, issued_ns=issued))
+        self.done = elapsed >= 4_000_000_000
+
+    def save(self):
+        path = self.args.output
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('w', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=self.rows[0], lineterminator='\n')
+            writer.writeheader()
+            writer.writerows(self.rows)
+        commands = [r for r in self.rows if r['issued_ns'] is not None]
+        intervals = [(b['issued_ns'] - a['issued_ns']) / 1e6 for a, b in zip(commands, commands[1:])]
+        last = self.rows[-1]
+        previous_t = 0
+        max_gap = 0
+        first_in_tolerance = None
+        for row in self.rows:
+            if abs(row['q'] - self.args.goal) <= 0.05 and first_in_tolerance is None:
+                first_in_tolerance = row['t']
+            if row['t'] >= 3.7:
+                max_gap = max(max_gap, row['t'] - previous_t)
+            previous_t = row['t']
+        summary = {
+            'mode': self.args.mode, 'requested_start': self.args.start, 'measured_start': self.rows[0]['q'],
+            'goal': self.args.goal, 'weight_sha256': hashlib.sha256((MODEL / 'policy.json').read_bytes()).hexdigest(),
+            'decision_period_ms': self.period_ms if self.args.mode == 'policy' else None,
+            'commands': len(commands), 'median_issue_interval_ms': statistics.median(intervals) if intervals else None,
+            'first_entry_s': first_in_tolerance, 'final_error_rad': abs(last['q'] - self.args.goal),
+            'max_hold_sample_gap_s': max_gap,
+            'held_last_0_3s': max_gap <= 0.06 and all(abs(r['q'] - self.args.goal) <= 0.05
+                                                        for r in self.rows if r['t'] >= 3.7),
+        }
+        path.with_suffix('.json').write_text(json.dumps(summary, indent=2) + '\n')
+        print(json.dumps(summary, indent=2))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--mode', choices=['policy', 'step'], required=True)
+    parser.add_argument('--start', type=float, default=-0.45)
+    parser.add_argument('--goal', type=float, default=-0.60)
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args(remove_ros_args(sys.argv)[1:])
+    if args.output.suffix != '.csv' or not all(-1.5 <= v <= 0.2 for v in (args.start, args.goal)):
+        parser.error('expected a .csv output path and angles in [-1.5, 0.2]')
+    rclpy.init()
+    probe = Probe(args)
+    try:
+        deadline = time.monotonic() + 40
+        while rclpy.ok() and not probe.done and not probe.error and time.monotonic() < deadline:
+            rclpy.spin_once(probe, timeout_sec=0.1)
+        if probe.error or not probe.done:
+            parser.exit(1, (probe.error or 'timeout; check /clock, /joint_states and both controllers') + '\n')
+        probe.save()
+    finally:
+        probe.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

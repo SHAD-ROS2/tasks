@@ -1,0 +1,10 @@
+name: shad-l09-mujoco-gui
+services:
+  viewer:
+    build:
+      context: .
+      dockerfile: viewer/Dockerfile
+    image: shad-l09-mujoco-viewer:3.3.7
+    init: true
+    ports:
+      - "127.0.0.1:6080:6080"

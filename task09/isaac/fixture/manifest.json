@@ -1,0 +1,18 @@
+{
+  "source": "CPU teaching fixture (analytic orthographic projection)",
+  "frame_id": "teaching_camera",
+  "width": 512,
+  "height": 320,
+  "frames": [
+    {
+      "condition": "bright",
+      "rgb": "bright-rgb.png",
+      "mask": "bright-mask.png"
+    },
+    {
+      "condition": "dim",
+      "rgb": "dim-rgb.png",
+      "mask": "dim-mask.png"
+    }
+  ]
+}

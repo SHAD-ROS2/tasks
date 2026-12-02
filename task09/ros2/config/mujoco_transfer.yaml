@@ -1,0 +1,3 @@
+bench_probe:
+  ros__parameters:
+    decision_period_ms: 100

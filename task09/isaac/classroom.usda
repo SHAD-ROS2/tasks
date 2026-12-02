@@ -1,0 +1,73 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "World"
+{
+    def PhysicsScene "PhysicsScene"
+    {
+        vector3f physics:gravityDirection = (0, 0, -1)
+        float physics:gravityMagnitude = 9.81
+    }
+
+    def Xform "Elbow" (
+        prepend references = @elbow.usda@</Elbow>
+    )
+    {
+        over "left_elbow_pitch" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            uniform token drive:angular:physics:type = "force"
+            float drive:angular:physics:stiffness = 0.06
+            float drive:angular:physics:damping = 0.003
+            float drive:angular:physics:maxForce = 4
+            float drive:angular:physics:targetPosition = 0
+        }
+    }
+
+    def Cube "Worktop"
+    {
+        double size = 1
+        float3[] primvars:displayColor = [(0.10, 0.16, 0.18)]
+        double3 xformOp:translate = (0.13, -0.07, -0.16)
+        double3 xformOp:scale = (1.2, 0.8, 0.015)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cylinder "ZeroMarker"
+    {
+        double height = 0.002
+        double radius = 0.012
+        float3[] primvars:displayColor = [(0.85, 0.85, 0.8)]
+        double3 xformOp:translate = (0.34, 0, -0.14)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Cylinder "Minus35Marker"
+    {
+        double height = 0.002
+        double radius = 0.012
+        float3[] primvars:displayColor = [(0.12, 0.9, 0.60)]
+        double3 xformOp:translate = (0.27851, -0.19502, -0.14)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def DomeLight "Light"
+    {
+        float inputs:intensity = 1
+    }
+
+    def Camera "TopCamera"
+    {
+        token projection = "orthographic"
+        float horizontalAperture = 5.2
+        float verticalAperture = 3.25
+        float2 clippingRange = (0.01, 3)
+        double3 xformOp:translate = (0.13, -0.07, 0.72)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}

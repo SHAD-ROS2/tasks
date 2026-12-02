@@ -1,0 +1,23 @@
+<mujoco model="L09 horizontal elbow">
+  <compiler angle="radian"/>
+  <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
+  <worldbody>
+    <light pos="0 -0.5 1"/>
+    <geom name="ground" type="plane" size="1 1 0.02" rgba="0.75 0.78 0.80 1"/>
+    <body name="base_link">
+      <geom type="cylinder" size="0.045 0.075" pos="0 0 0.075" rgba="0.18 0.24 0.30 1"/>
+      <body name="forearm" pos="0 0 0.15">
+        <inertial pos="0.15 0 0" mass="0.5" diaginertia="0.00015625 0.003828125 0.003828125"/>
+        <joint name="left_elbow_pitch" type="hinge" axis="0 0 1" range="-1.5 0.2" damping="0.10"/>
+        <geom name="forearm_link" type="cylinder" fromto="0 0 0 0.30 0 0" size="0.025" rgba="0.10 0.55 0.62 1"/>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="left_elbow_pitch" joint="left_elbow_pitch" kp="45" kv="2.2"
+              ctrlrange="-1.5 0.2" forcerange="-4 4"/>
+  </actuator>
+  <keyframe>
+    <key name="start" qpos="-0.45" ctrl="-0.45"/>
+  </keyframe>
+</mujoco>

@@ -1,0 +1,13 @@
+controller_manager:
+  ros__parameters:
+    use_sim_time: true
+    update_rate: 250
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    elbow_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+elbow_controller:
+  ros__parameters:
+    joints: [left_elbow_pitch]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]

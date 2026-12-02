@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Движение локтя · ROS 2</title>
+<style>
+  :root { color-scheme: light; font-family: "Inter", system-ui, sans-serif; color: #172f39; background: #f5f7f5; }
+  * { box-sizing: border-box; }
+  body { max-width: 1080px; margin: auto; padding: 3vw; }
+  h1 { margin: .4em 0; font-size: clamp(24px, 4vw, 44px); }
+  h2 { font-size: 19px; margin: 0 0 12px; }
+  .panels { display: grid; grid-template-columns: 2fr 3fr; gap: 16px; }
+  figure { margin: 0; background: #fff; padding: 20px; border: 1px solid #d5dfdd; border-radius: 12px; }
+  svg { width: 100%; display: block; }
+  .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 20px 0; }
+  button, input { font: inherit; }
+  button { background: #115c59; color: white; border: 0; border-radius: 6px; padding: 8px 18px; cursor: pointer; }
+  input[type=range] { flex: 1 1 150px; accent-color: #115c59; }
+  output { font-variant-numeric: tabular-nums; min-width: 5ch; }
+  .legend { display: flex; flex-wrap: wrap; gap: 20px; margin: 12px 0; }
+  .legend span::before { content: ''; display: inline-block; vertical-align: middle; width: 22px; border-top: 4px solid #067975; margin-right: 6px; }
+  .legend .command::before { border-color: #a55305; border-top-style: dashed; }
+  .axis { stroke: #bdc9c7; fill: none; }
+  .measured { stroke: #067975; fill: none; }
+  .target { stroke: #a55305; fill: none; stroke-dasharray: 6 4; }
+  svg text { fill: #40565b; font-size: 13px; }
+  #metrics:not([hidden]) { display: flex; flex-wrap: wrap; gap: 12px 30px; }
+  #metrics dt { color: #40565b; font-size: .9rem; }
+  #metrics dd { margin: 4px 0 0; font-size: 1.15rem; font-weight: 650; }
+  #error { color: #a42d26; }
+  @media(max-width: 650px) { .panels { grid-template-columns: 1fr; } figure { padding: 12px; } }
+</style>
+<main>
+  <h1>Движение локтя в ROS 2</h1>
+  <p id="source">MuJoCo · запись ступени от −1,05 до −0,25 рад</p>
+  <div class="legend"><span>Измерение /joint_states</span><span class="command">Задание контроллеру</span></div>
+  <div class="panels">
+    <figure><h2>Положение звена, вид сверху</h2>
+      <svg viewBox="0 0 260 195" role="img" aria-label="Углы измеренного и заданного положения звена">
+        <path class="axis" d="M34 164V44H225"/><text x="204" y="34">X</text><text x="21" y="176">−Y</text>
+        <g transform="translate(34 44)">
+          <path id="arm" class="measured" d="M0 0H147" stroke-width="12" stroke-linecap="round"/>
+          <path id="setpoint" class="target" d="M0 0H158" stroke-width="3"/>
+          <circle r="8" fill="#172f39"/>
+        </g>
+      </svg>
+      <output id="angle"></output>
+    </figure>
+    <figure><h2>Угол за эпизод, рад</h2>
+      <svg viewBox="0 0 470 195" role="img" aria-label="График угла, задания и текущего времени">
+        <path class="axis" d="M58 14V157H457"/>
+        <text id="upper" x="48" y="27" text-anchor="end"></text><text id="lower" x="48" y="153" text-anchor="end"></text>
+        <text x="58" y="179" text-anchor="middle">0</text><text id="duration" x="457" y="179" text-anchor="end"></text>
+        <polyline id="trace" class="measured" stroke-width="3"/><polyline id="issued" class="target" stroke-width="2"/>
+        <path id="cursor" d="M0 14V157" stroke="#24323b" stroke-width="1.5"/>
+      </svg>
+    </figure>
+  </div>
+  <div class="controls"><button id="play">Пуск</button><input id="seek" type="range" min="0" value="0" step="0.001" aria-label="Время эпизода"><output id="time"></output></div>
+  <label>Открыть свой CSV из <code>elbow_lab probe</code> <input type="file" id="file" accept=".csv,text/csv"></label>
+  <dl id="metrics" hidden>
+    <div><dt>Команд в записи</dt><dd id="count"></dd></div>
+    <div><dt>Медианный интервал выдачи</dt><dd id="period"></dd></div>
+    <div><dt>Макс. |q − goal| за 3,7–4,0 с</dt><dd id="hold"></dd></div>
+  </dl>
+  <p id="error" role="status"></p>
+</main>
+<script>
+  const el = id => document.getElementById(id);
+  const format = (v, digits) => v.toFixed(digits).replace('.', ',');
+  // Every 25th sample and the last sample of the classroom's ROS 2 step recording.
+  const sample = [[0,-1.048309],[.1,-1.017586],[.202,-.981381],[.304,-.945105],[.404,-.909471],[.504,-.873771],[.604,-.838002],[.704,-.802165],[.804,-.766261],[.904,-.730289],[1.004,-.694252],[1.104,-.658151],[1.204,-.621984],[1.304,-.585763],[1.404,-.549476],[1.504,-.513135],[1.604,-.476738],[1.704,-.440284],[1.804,-.403781],[1.904,-.363658],[2.004,-.318986],[2.104,-.291895],[2.204,-.275609],[2.304,-.265818],[2.404,-.259933],[2.504,-.256395],[2.604,-.254269],[2.704,-.252991],[2.804,-.252222],[2.906,-.251754],[3.006,-.251479],[3.106,-.251314],[3.206,-.251214],[3.306,-.251155],[3.406,-.251119],[3.506,-.251097],[3.606,-.251084],[3.706,-.251076],[3.806,-.251072],[3.906,-.251069],[4.002,-.251067]];
+  let rows, end, frame;
+  function stop() {
+    cancelAnimationFrame(frame);
+    frame = null;
+    el('play').textContent = 'Пуск';
+  }
+  function show(t) {
+    const row = rows.findLast(row => row.t <= t) ?? rows[0];
+    const rotation = rad => `rotate(${-rad * 180 / Math.PI})`;
+    el('arm').setAttribute('transform', rotation(row.q));
+    el('setpoint').setAttribute('transform', rotation(row.target));
+    el('cursor').setAttribute('transform', `translate(${58 + 399 * t / end} 0)`);
+    el('seek').value = t;
+    el('angle').value = `${format(row.q, 3)} рад`;
+    el('time').value = `${format(t, 2)} с`;
+  }
+  function load(trace) {
+    stop();
+    rows = trace;
+    end = rows.at(-1).t;
+    const lo = rows.reduce((v,r) => Math.min(v,r.q,r.target), Infinity);
+    const hi = rows.reduce((v,r) => Math.max(v,r.q,r.target), -Infinity);
+    const pad = Math.max(.005, (hi - lo) * .06);
+    const x = t => 58 + 399 * t / end;
+    const y = q => 149 - 124 * (q - lo + pad) / (hi - lo + 2 * pad);
+    el('upper').textContent = format(hi + pad, 2); el('lower').textContent = format(lo - pad, 2);
+    el('duration').textContent = `${format(end, 2)} с`;
+    el('trace').setAttribute('points', rows.map(r => `${x(r.t)},${y(r.q)}`).join(' '));
+    const commands = [rows[0], ...rows.slice(1).filter((r,i) => r.target !== rows[i].target)];
+    el('issued').setAttribute('points', commands.flatMap((r,i) => [
+      `${x(r.t)},${y(r.target)}`, `${x(commands[i+1]?.t ?? end)},${y(r.target)}`
+    ]).join(' '));
+    el('seek').max = end;
+    show(0);
+  }
+  function parseTrace(text) {
+    const [header, ...lines] = text.trim().split(/\r?\n/);
+    const fields = header.split(',');
+    const indexes = ['t','q','target'].map(name => fields.indexOf(name));
+    if (indexes.includes(-1)) throw Error('Нужны столбцы t, q и target из ROS-пробы.');
+    const issuedColumn = fields.indexOf('issued_ns');
+    const goalColumn = fields.indexOf('goal');
+    let lastTarget = NaN, lastTime = -1;
+    const trace = lines.map(line => {
+      const cells = line.split(',');
+      const [t, q, target] = indexes.map(i => cells[i]?.trim());
+      if (target) lastTarget = Number(target);
+      if (!t || !q || ![Number(t),Number(q),lastTarget].every(Number.isFinite) || Number(t) <= lastTime)
+        throw Error('Проверьте значения угла, начальное задание и возрастание времени.');
+      lastTime = Number(t);
+      const goal = cells[goalColumn]?.trim();
+      return {t: lastTime, q: Number(q), target: lastTarget, goal: goal ? Number(goal) : NaN,
+              issued: cells[issuedColumn]?.trim()};
+    });
+    if (trace.length < 2 || trace[0].t !== 0) throw Error('Нужна запись эпизода с начала (t = 0).');
+    return trace;
+  }
+  function showMetrics(trace) {
+    const stamps = trace.map(row => row.issued).filter(value => value !== '');
+    const validStamps = stamps.length > 0 && stamps.every(value => /^\d+$/.test(value));
+    el('count').textContent = validStamps ? String(stamps.length) : 'Нет данных';
+    el('period').textContent = 'Недостаточно меток';
+    if (validStamps && stamps.length > 1) {
+      const times = stamps.map(value => BigInt(value));
+      const intervals = times.slice(1).map((value, i) => Number(value - times[i]) / 1e6);
+      if (intervals.every(value => Number.isFinite(value) && value >= 0)) {
+        intervals.sort((a, b) => a - b);
+        const mid = Math.floor(intervals.length / 2);
+        const median = intervals.length % 2 ? intervals[mid] : (intervals[mid - 1] + intervals[mid]) / 2;
+        el('period').textContent = format(median, 2) + ' мс';
+      } else {
+        el('period').textContent = 'Проверьте метки';
+      }
+    }
+    const windowRows = trace.filter(row => row.t >= 3.7 && row.t <= 4);
+    el('hold').textContent = 'Нет данных';
+    if (trace.at(-1).t >= 4 && windowRows.length && windowRows.every(row => Number.isFinite(row.goal))) {
+      const maxError = windowRows.reduce((max, row) => Math.max(max, Math.abs(row.q - row.goal)), 0);
+      el('hold').textContent = format(maxError, 5) + ' рад';
+    }
+    el('metrics').hidden = false;
+  }
+  el('file').onchange = async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      if (el('file').files[0] !== file) return;
+      const trace = parseTrace(text);
+      load(trace);
+      showMetrics(trace);
+      el('source').textContent = file.name;
+      el('error').textContent = '';
+    } catch (error) {
+      if (el('file').files[0] !== file) return;
+      el('metrics').hidden = true;
+      el('error').textContent = error.message;
+    }
+  };
+  el('seek').oninput = () => { stop(); show(Number(el('seek').value)); };
+  el('play').onclick = () => {
+    if (frame != null) return stop();
+    const t = Number(el('seek').value);
+    const start = performance.now() - 1000 * (t >= end ? 0 : t);
+    el('play').textContent = 'Пауза';
+    function tick(now) {
+      const time = Math.min(end, (now - start) / 1000);
+      show(time);
+      if (time < end) frame = requestAnimationFrame(tick); else stop();
+    }
+    frame = requestAnimationFrame(tick);
+  };
+  load(sample.map(([t,q]) => ({t, q, target: -.25})));
+</script>
+</html>

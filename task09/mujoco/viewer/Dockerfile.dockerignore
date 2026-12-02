@@ -1,0 +1,9 @@
+*
+!requirements.txt
+!elbow.xml
+!policy.json
+!policy.py
+!run.py
+!viewer
+viewer/*
+!viewer/start.sh

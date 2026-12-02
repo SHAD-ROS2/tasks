@@ -1,0 +1,4 @@
+mode,start_rad,commands,measured_period_ms,first_entry_ms,settled_from_ms,final_error_rad,hold_max_error_rad,success
+probe,-1.05,1,,364,364,5.7e-08,6.6e-08,1
+nominal,-1.05,200,20,2686,2686,0.00371164,0.00371164,1
+incident,-1.05,40,100,,,0.080734875,0.097751034,0
